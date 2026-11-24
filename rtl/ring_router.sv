@@ -19,6 +19,8 @@ module ring_router
     logic route_lower_up, route_upper_down;
     logic lower_present, upper_present;
     logic lower_claim, upper_claim, conflict;
+    logic held_lower_token, held_upper_token;
+    logic held_lower_next, held_upper_next;
     ring_word_t lower_next, upper_next;
 
     always_comb begin
@@ -53,6 +55,8 @@ module ring_router
         lower_claim = 1'b0;
         upper_claim = 1'b0;
         conflict = 1'b0;
+        held_lower_next = held_lower_token;
+        held_upper_next = held_upper_token;
         if (lower_present) begin
             if (route_lower_up) begin
                 upper_next = lower_ring_in;
@@ -64,12 +68,47 @@ module ring_router
         end
         if (upper_present) begin
             if (route_upper_down) begin
-                if (lower_claim) conflict = 1'b1;
+                if (lower_claim) begin
+                    if (lower_next.ctrl == CTRL_IDLE && lower_next.data[7] &&
+                        upper_ring_in.ctrl == CTRL_START) begin
+                        // Merge a returning idle token into the competing
+                        // packet's Start; a token-bearing Start already has it.
+                        lower_next = upper_ring_in;
+                        lower_next.data[7] = 1'b1;
+                    end else if (upper_ring_in.ctrl == CTRL_IDLE && upper_ring_in.data[7])
+                        held_lower_next = 1'b1;
+                    else conflict = 1'b1;
+                end
                 else lower_next = upper_ring_in;
             end else begin
-                if (upper_claim) conflict = 1'b1;
+                if (upper_claim) begin
+                    if (upper_next.ctrl == CTRL_IDLE && upper_next.data[7] &&
+                        upper_ring_in.ctrl == CTRL_START) begin
+                        upper_next = upper_ring_in;
+                        upper_next.data[7] = 1'b1;
+                    end else if (upper_ring_in.ctrl == CTRL_IDLE && upper_ring_in.data[7])
+                        held_upper_next = 1'b1;
+                    else conflict = 1'b1;
+                end
                 else upper_next = upper_ring_in;
             end
+        end
+        // If the lower input's idle token lost to a packet, the packet must
+        // win the shared output. Reuse its Start token rather than duplicating.
+        if (lower_present && lower_ring_in.ctrl == CTRL_IDLE && lower_ring_in.data[7] &&
+            upper_present && upper_ring_in.ctrl == CTRL_START &&
+            !route_upper_down && route_lower_up) begin
+            upper_next = upper_ring_in;
+            upper_next.data[7] = 1'b1;
+            conflict = 1'b0;
+        end
+        if (held_lower_token && lower_next.ctrl == CTRL_IDLE && !lower_next.data[7]) begin
+            lower_next.data[7] = 1'b1;
+            held_lower_next = 1'b0;
+        end
+        if (held_upper_token && upper_next.ctrl == CTRL_IDLE && !upper_next.data[7]) begin
+            upper_next.data[7] = 1'b1;
+            held_upper_next = 1'b0;
         end
         if (lower_next.ctrl == CTRL_IDLE) lower_next.data[6:0] = '0;
         if (upper_next.ctrl == CTRL_IDLE) upper_next.data[6:0] = '0;
@@ -77,11 +116,14 @@ module ring_router
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             lower_up <= 1'b0; upper_down <= 1'b0;
+            held_lower_token <= 1'b0; held_upper_token <= 1'b0;
             lower_ring_out <= '{ctrl: CTRL_IDLE, data: 8'h00};
             upper_ring_out <= '{ctrl: CTRL_IDLE, data: 8'h00};
             routing_error <= 1'b0;
         end else begin
             lower_up <= lower_up_next; upper_down <= upper_down_next;
+            held_lower_token <= held_lower_next;
+            held_upper_token <= held_upper_next;
             lower_ring_out <= lower_next; upper_ring_out <= upper_next;
             // A collision signals an invalid traffic/token invariant. There is
             // no backpressure on a ring link; the system must never cause this.

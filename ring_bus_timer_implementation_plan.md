@@ -21,7 +21,7 @@ Current explicit assumptions (not professor-confirmed corrections):
 - The top ring connects three group routers and the external group. Each group contains four base routers plus a group router; each base contains four timers plus a base router. Router paths are registered with one-cycle latency and no packet duplication.
 - Idle tokens descend from a router's upper input into its lower subtree, then ascend when received back at its lower input. Only timer 0 seeds the token after reset. External endpoints must disable token seeding.
 
-Professor `baby.svp` uses `dd.sv` as an interface wrapper around the whole ring. The wrapper maps the testbench input/output to `ring_system` and timer-zero CE/pulse pins. The first UVM token watchdog is resolved, but the first transaction currently stalls because the response Start word is missing at the testbench output. This remains an integration failure to debug.
+Professor `baby.svp` uses `dd.sv` as an interface wrapper around the whole ring. The wrapper maps the testbench input/output to `ring_system` and timer-zero CE/pulse pins. The router now merges a competing idle token into a packet Start on the same output. `./sv_uvm baby.svp` completes with 0 UVM errors and 0 fatals.
 
 Top-level connection: `external_ring_out -> external requester/controller endpoints -> external_ring_in`. `ce[47:0]` maps directly to timer addresses; `pulse[2*address +: 2]` contains that timer's two pulse outputs. Diagnostic buses expose response overflow, rejected requests, malformed local packets, and router conflicts.
 

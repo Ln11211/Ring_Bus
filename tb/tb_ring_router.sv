@@ -45,6 +45,16 @@ module tb_ring_router;
         send(word_value, idle_word, idle_word, word_value);
         send(idle_word, word_value, word_value, idle_word);
         check(!routing_error, "No routing conflict for valid traffic");
+        // Returning idle token and an upper-ring packet both claim the upper
+        // output. Preserve the packet Start, with the token attached once.
+        send('{ctrl: CTRL_IDLE, data: 8'h80},
+             '{ctrl: CTRL_START, data: 8'h30},
+             idle_word, '{ctrl: CTRL_START, data: 8'hB0});
+        send(idle_word, '{ctrl: CTRL_CONTINUE, data: 8'h00},
+             idle_word, '{ctrl: CTRL_CONTINUE, data: 8'h00});
+        send(idle_word, '{ctrl: CTRL_END, data: 8'h60},
+             idle_word, '{ctrl: CTRL_END, data: 8'h60});
+        check(!routing_error, "Idle-token/Start collision is resolved");
         // Invalid concurrent headers claiming the same output flag a fault.
         send('{ctrl: CTRL_START, data: 8'h14}, '{ctrl: CTRL_START, data: 8'h15},
              '{ctrl: CTRL_START, data: 8'h14}, idle_word);
