@@ -21,3 +21,10 @@ for test_top in tb_ring_node_stub tb_ring_packet_rx tb_ring_packet_tx tb_ring_no
 done
 run_test tb_timer_bus_adapter _depth1 -pvalue+tb_timer_bus_adapter.DEPTH=1
 run_test tb_timer_bus_adapter _depth16 -pvalue+tb_timer_bus_adapter.DEPTH=16
+wrapper_log=build/regression/tb_dd_wrapper.log
+if ! ./sv_vcs -timescale=1ns/1ps +incdir+. tb/tb_dd_wrapper.sv \
+    -top tb_dd_wrapper > "$wrapper_log" 2>&1; then
+    tail -60 "$wrapper_log"
+    exit 1
+fi
+grep '^PASS:' "$wrapper_log"

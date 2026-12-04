@@ -2,6 +2,7 @@ module timer_device
     import ring_bus_pkg::*;
 #(
     parameter logic [6:0] DEVICE_ADDR = 7'h00,
+    parameter bit USE_RUNTIME_ADDR = 1'b0,
     parameter bit TOKEN_SEED = (DEVICE_ADDR == 0),
     // Spec says bits 64/63 in a 64-bit register: default assumes one-based
     // numbering for these two controls. Override after instructor clarification.
@@ -14,6 +15,7 @@ module timer_device
 )(
     input logic clk,
     input logic rst,
+    input logic [6:0] runtime_addr,
     input ring_word_t ring_in,
     output ring_word_t ring_out,
     input logic ce,
@@ -56,8 +58,10 @@ module timer_device
     logic [3:0] tx_data_count;
     logic prefer_irq, can_load, choose_irq;
 
-    ring_node #(.DEVICE_ADDR(DEVICE_ADDR), .TOKEN_SEED(TOKEN_SEED)) node (
-        .clk(clk), .rst(rst), .ring_in(ring_in), .ring_out(ring_out),
+    ring_node #(.DEVICE_ADDR(DEVICE_ADDR), .USE_RUNTIME_ADDR(USE_RUNTIME_ADDR),
+                .TOKEN_SEED(TOKEN_SEED)) node (
+        .clk(clk), .rst(rst), .runtime_addr(runtime_addr),
+        .ring_in(ring_in), .ring_out(ring_out),
         .tx_valid(tx_valid),
         .tx_ready(tx_ready),
         .tx_busy(tx_busy),
@@ -105,7 +109,7 @@ module timer_device
         .tx_reg_or_aux(resp_aux),
         .tx_data(resp_data),
         .tx_data_count(resp_count));
-    timer_regfile #(.EXTERNAL_IRQ_STATE(1'b1)) regfile (.*);
+    timer_regfile #(.EXTERNAL_IRQ_STATE(1'b1), .MASK_UNUSED_BITS(1'b1)) regfile (.*);
     timer_prescaler prescaler (
         .accumulator(registers[0][47:0]), .phase_increment(registers[1][47:0]),
         .enable(registers[0][ENABLE_BIT]), .stop_on_overflow(registers[0][STOP_BIT]),

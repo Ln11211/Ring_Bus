@@ -18,7 +18,10 @@ module tb_ring_node;
     logic [63:0] tx_data = 0;
     logic [3:0] tx_data_count = 0;
     int checks = 0;
-    ring_node #(.DEVICE_ADDR(7'h25)) dut (.*);
+    ring_node #(.DEVICE_ADDR(7'h25)) dut (
+        .runtime_addr(7'h00),
+        .*
+    );
     always #2.5ns clk = ~clk;
 
     task automatic check(input logic condition, input string label_text);
@@ -57,6 +60,7 @@ module tb_ring_node;
 
     initial begin
         logic [63:0] payload, expected;
+        bit token_released;
         payload = 64'h80FF0025A55A1234;
         ring_in = '{ctrl: CTRL_IDLE, data: 0};
         reset_node();
@@ -138,9 +142,18 @@ module tb_ring_node;
         check(token_owned, "Token retained until packet completion");
         send_word(CTRL_IDLE, 0, 0, 0, 0, 0);
         @(negedge clk); ring_in = '{ctrl: CTRL_IDLE, data: 0};
-        @(posedge clk); #1ps;
-        check(ring_out === {CTRL_IDLE, 8'h80} && !token_owned,
-              "Unused token released exactly once");
+        token_released = 0;
+        for (int cycle = 0; cycle < 6; cycle++) begin
+            @(posedge clk); #1ps;
+            if (ring_out === {CTRL_IDLE, 8'h80}) begin
+                check(!token_released && !token_owned,
+                      "Unused token released exactly once");
+                token_released = 1;
+                break;
+            end
+            check(token_owned, "Token held during response window");
+        end
+        check(token_released, "Unused token released within response window");
         send_word(CTRL_IDLE, 0, 0, 0, 0, 0);
 
         // A queued request can capture a token from a nonlocal packet.

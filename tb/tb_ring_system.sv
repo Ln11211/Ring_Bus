@@ -282,7 +282,9 @@ module tb_ring_system;
         for (int t = 0; t < 48; t++) check(visits[t] > 0, "Idle token visits every timer");
         for (int t = 0; t < 48; t++) begin
             saved[t] = 64'hFEDCBA9876540000 | 64'(t);
-            transaction(t%15, t, CMD_WRITE_REQ, 1, 8, saved[t]);
+            saved[t][63:48] = '0; // Register 1 implements only 48 bits.
+            transaction(t%15, t, CMD_WRITE_REQ, 1, 8,
+                        64'hFEDCBA9876540000 | 64'(t));
             transaction((t+1)%15, t, CMD_READ_REQ, 1, 0, 0, saved[t]);
             transaction((t+2)%15, t, CMD_WRITE_REQ, 1, 2, 64'h1234);
             saved[t][15:0] = 16'h1234;
@@ -303,6 +305,7 @@ module tb_ring_system;
             random_data = {random_state, ~random_state};
             transaction(peer_id, target, CMD_WRITE_REQ, 1, length_value, random_data);
             for (int b = 0; b < length_value; b++) saved[target][8*b +: 8] = random_data[8*b +: 8];
+            saved[target][63:48] = '0;
             transaction(peer_id, target, CMD_READ_REQ, 1, 0, 0, saved[target]);
         end
         // All 15 CPU requester addresses target the same timer concurrently.

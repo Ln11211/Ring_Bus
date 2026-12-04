@@ -2,16 +2,19 @@ module ring_node
     import ring_bus_pkg::*;
 #(
     parameter logic [6:0] DEVICE_ADDR = 7'h00,
+    // The professor's dd wrapper supplies a fixed address through a port.
+    parameter bit USE_RUNTIME_ADDR = 1'b0,
     // Exactly one endpoint in a connected ring may seed the token.
     parameter bit TOKEN_SEED = (DEVICE_ADDR == 7'h00)
 )(
     input logic clk,
     input logic rst,
+    input logic [6:0] runtime_addr,
     input ring_word_t ring_in,
     output ring_word_t ring_out,
 
     // One-entry request queue. Hold valid and fields until valid && ready.
-    // Counts above eight are not accepted. Source is always DEVICE_ADDR;
+    // Counts above eight are not accepted. Source is always local_addr;
     // every transmitted packet passes the token in its Start byte.
     input logic tx_valid,
     output logic tx_ready,
@@ -39,6 +42,7 @@ module ring_node
     logic wire_active, wire_active_next;
     logic consume_word;
     logic token_owned_next, seed_pending, seed_pending_next;
+    logic [2:0] response_grace;
     logic pending, accept_request, launch;
     logic [6:0] dstn_q;
     logic [2:0] cmd_q;
@@ -47,6 +51,9 @@ module ring_node
     logic [3:0] count_q;
     logic serial_busy;
     ring_word_t serial_word, rx_word, ring_out_next;
+    logic [6:0] local_addr;
+
+    assign local_addr = USE_RUNTIME_ADDR ? runtime_addr : DEVICE_ADDR;
 
     assign tx_ready = !rst && !pending && (tx_data_count <= 4'd8);
     assign accept_request = tx_valid && tx_ready;
@@ -65,7 +72,7 @@ module ring_node
         seed_pending_next = seed_pending;
         case (ring_in.ctrl)
             CTRL_START: begin
-                consume_word = (ring_in.data[6:0] == DEVICE_ADDR);
+                consume_word = (ring_in.data[6:0] == local_addr);
                 consume_packet_next = consume_word;
                 wire_active_next = 1'b1;
             end
@@ -96,7 +103,7 @@ module ring_node
             if (!consume_word) ring_out_next.data[7] = 1'b0;
         end
         if (ring_in.ctrl == CTRL_IDLE && ring_in.data[7] &&
-            (pending || accept_request)) begin
+            (pending || accept_request || serial_busy)) begin
             token_owned_next = 1'b1;
             ring_out_next.data[7] = 1'b0;
         end
@@ -113,9 +120,9 @@ module ring_node
                 ring_out_next = '{ctrl: CTRL_IDLE, data: 8'h80};
                 seed_pending_next = 1'b0;
             end else if (token_owned && !pending && !accept_request &&
-                         !packet_complete) begin
-                // One completion cycle gives the command handler time to
-                // queue a response. A slower handler waits for the next token.
+                         !packet_complete && !tx_done && response_grace == 0) begin
+                // Allow the command handler to queue a response before the
+                // captured token returns to the ring.
                 ring_out_next = '{ctrl: CTRL_IDLE, data: 8'h80};
                 token_owned_next = 1'b0;
             end
@@ -127,7 +134,8 @@ module ring_node
             consume_packet <= 1'b0;
             wire_active <= 1'b0;
             token_owned <= 1'b0;
-            seed_pending <= TOKEN_SEED;
+            seed_pending <= TOKEN_SEED && (!USE_RUNTIME_ADDR || runtime_addr == 7'h00);
+            response_grace <= '0;
             ring_out <= '{ctrl: CTRL_IDLE, data: 8'h00};
             pending <= 1'b0;
             dstn_q <= '0;
@@ -140,6 +148,8 @@ module ring_node
             wire_active <= wire_active_next;
             token_owned <= token_owned_next;
             seed_pending <= seed_pending_next;
+            if (packet_complete) response_grace <= 3'd4;
+            else if (response_grace != 0) response_grace <= response_grace - 1'b1;
             ring_out <= ring_out_next;
             if (launch) pending <= 1'b0;
             if (accept_request) begin
@@ -155,7 +165,7 @@ module ring_node
 
     ring_packet_tx transmitter (
         .clk(clk), .rst(rst), .tx_start(launch), .tx_token(1'b1),
-        .tx_dstn(dstn_q), .tx_src(DEVICE_ADDR), .tx_cmd(cmd_q),
+        .tx_dstn(dstn_q), .tx_src(local_addr), .tx_cmd(cmd_q),
         .tx_reg_or_aux(aux_q), .tx_data(data_q), .tx_data_count(count_q),
         .tx_word(serial_word), .tx_busy(serial_busy), .tx_done(tx_done)
     );

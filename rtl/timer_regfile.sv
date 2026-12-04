@@ -4,7 +4,8 @@
 module timer_regfile #(
     // Integrated interrupt logic includes bus writes and event priority in its
     // hardware next value. Standalone regfile keeps ordinary R/W behavior.
-    parameter bit EXTERNAL_IRQ_STATE = 1'b0
+    parameter bit EXTERNAL_IRQ_STATE = 1'b0,
+    parameter bit MASK_UNUSED_BITS = 1'b0
 )(
     input logic clk,
     input logic rst,
@@ -47,6 +48,15 @@ module timer_regfile #(
         end
         if (EXTERNAL_IRQ_STATE && hw_write_enable[7])
             registers_next[7] = hw_next_value[7];
+        if (MASK_UNUSED_BITS) begin
+            registers_next[0][61:48] = '0;
+            registers_next[1][63:48] = '0;
+            registers_next[2][62:49] = '0;
+            registers_next[3][63:49] = '0;
+            registers_next[4][62:49] = '0;
+            registers_next[5][63:49] = '0;
+            registers_next[6][63:51] = '0;
+        end
         // The specification defines only four implemented bits in register 7.
         registers_next[7][63:4] = '0;
     end

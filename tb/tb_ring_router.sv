@@ -5,7 +5,8 @@ module tb_ring_router;
     ring_word_t lower_ring_in, lower_ring_out, upper_ring_in, upper_ring_out;
     logic routing_error;
     int checks = 0;
-    ring_router #(.REGION_ADDR(7'h14), .REGION_MASK(7'h7C)) dut (.*);
+    ring_router #(.REGION_ADDR(7'h14), .REGION_MASK(7'h7C)) dut (
+        .runtime_region_addr(7'h00), .*);
     always #2.5ns clk = ~clk;
     task automatic check(input logic condition, input string message_text);
         if (condition !== 1'b1) $fatal(1, "%s at %0t", message_text, $time);
@@ -55,6 +56,14 @@ module tb_ring_router;
         send(idle_word, '{ctrl: CTRL_END, data: 8'h60},
              idle_word, '{ctrl: CTRL_END, data: 8'h60});
         check(!routing_error, "Idle-token/Start collision is resolved");
+        // A returning token can also meet the tail of a passing packet.
+        // The End must pass before the token is released on an idle cycle.
+        send('{ctrl: CTRL_IDLE, data: 8'h80},
+             '{ctrl: CTRL_END, data: 8'h07},
+             idle_word, '{ctrl: CTRL_END, data: 8'h07});
+        send(idle_word, idle_word,
+             idle_word, '{ctrl: CTRL_IDLE, data: 8'h80});
+        check(!routing_error, "Idle-token/End collision is resolved");
         // Invalid concurrent headers claiming the same output flag a fault.
         send('{ctrl: CTRL_START, data: 8'h14}, '{ctrl: CTRL_START, data: 8'h15},
              '{ctrl: CTRL_START, data: 8'h14}, idle_word);
