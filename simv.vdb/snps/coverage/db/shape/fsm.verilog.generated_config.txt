@@ -1,6 +1,6 @@
 // Synopsys, Inc.
 // User: 019159530
-// Date: Tue Nov 24 17:23:10 2026
+// Date: Thu Dec  3 19:10:26 2026
 
 // ==================================================================================================
 // This config file prototype is produced from the last run using the complete list of extracted fsms.
@@ -74,27 +74,3 @@
 //SEQ_NUMBER_MAX=10000
 //SEQ_LENGTH_MAX=32
 
-MODULE=ring_packet_tx
-CURRENT=Cstate
-NEXT=Nstate
-STATES=TX_COMMAND,TX_DATA,TX_IDLE,TX_SOURCE,TX_START
-TRANSITIONS=TX_COMMAND->TX_DATA,
-TX_COMMAND->TX_IDLE,
-TX_DATA->TX_IDLE,
-TX_IDLE->TX_START,
-TX_SOURCE->TX_COMMAND,
-TX_SOURCE->TX_IDLE,
-TX_START->TX_IDLE,
-TX_START->TX_SOURCE
-MODULE=ring_packet_rx
-CURRENT=Cstate
-NEXT=Nstate
-STATES=RX_COMMAND,RX_DATA,RX_IDLE,RX_SOURCE
-TRANSITIONS=RX_COMMAND->RX_DATA,
-RX_COMMAND->RX_IDLE,
-RX_COMMAND->RX_SOURCE,
-RX_DATA->RX_IDLE,
-RX_DATA->RX_SOURCE,
-RX_IDLE->RX_SOURCE,
-RX_SOURCE->RX_COMMAND,
-RX_SOURCE->RX_IDLE

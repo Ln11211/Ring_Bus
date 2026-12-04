@@ -10,6 +10,10 @@ module timer_device
     parameter int STOP_BIT = 62,
     parameter int PULSE_STATE_BIT = 63,
     parameter bit PULSE_LOW_WINS = 1'b1,
+    // Experimental setting for the child/teen reference model: count phase
+    // wraps even while register 0 disables the architectural accumulator.
+    parameter bit COUNT_PHASE_WHEN_DISABLED = 1'b0,
+    parameter bit SUPPRESS_COMPAT_SIGN_IRQ = 1'b0,
     parameter int RESPONSE_DEPTH = 16,
     parameter logic [6:0] IRQ_DEST = 7'h3F
 )(
@@ -49,6 +53,10 @@ module timer_device
     logic [3:0] irq_mask, irq_next, events;
     logic [47:0] accumulator_next, counter_next;
     logic enable_next, overflow, sign_change;
+    logic [47:0] counter_phase;
+    logic [48:0] counter_phase_sum;
+    logic counter_overflow;
+    logic compat_counter_mode;
     logic [1:0] pulse_next, pulse_rise;
     logic tx_valid, tx_ready, tx_busy, tx_done, token_owned;
     logic [6:0] tx_dstn;
@@ -115,6 +123,15 @@ module timer_device
         .enable(registers[0][ENABLE_BIT]), .stop_on_overflow(registers[0][STOP_BIT]),
         .accumulator_next(accumulator_next), .enable_next(enable_next), .overflow(overflow)
     );
+    assign counter_phase_sum = {1'b0, counter_phase} + {1'b0, registers[1][47:0]};
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) counter_phase <= '0;
+        else counter_phase <= counter_phase_sum[47:0];
+    end
+    assign counter_overflow = (COUNT_PHASE_WHEN_DISABLED &&
+        !registers[0][ENABLE_BIT]) ? counter_phase_sum[48] : overflow;
+    assign compat_counter_mode = (registers[6][50:48] == 3'd1) ||
+                                 (registers[6][50:48] == 3'd2);
     for (genvar p = 0; p < 2; p++) begin : pulses
         timer_pulse_gen #(.LOW_WINS(PULSE_LOW_WINS)) generator (
             .accumulator(registers[0][47:0]),
@@ -126,11 +143,15 @@ module timer_device
         assign pulse[p] = registers[2+2*p][PULSE_STATE_BIT];
     end
     timer_event_counter event_counter (
-        .clk(clk), .rst(rst), .ce(ce), .prescaler_overflow(overflow),
+        .clk(clk), .rst(rst), .ce(ce), .prescaler_overflow(counter_overflow),
         .counter(registers[6][47:0]),
         .mode(registers[6][50:48]), .counter_next(counter_next), .sign_change(sign_change)
     );
-    assign events = {overflow, sign_change, pulse_rise[1], pulse_rise[0]};
+    assign events = {overflow,
+                     sign_change && !(SUPPRESS_COMPAT_SIGN_IRQ &&
+                         COUNT_PHASE_WHEN_DISABLED && !registers[0][ENABLE_BIT] &&
+                         compat_counter_mode),
+                     pulse_rise[1], pulse_rise[0]};
     assign interrupt_pending = registers[7][3:0];
     timer_interrupts interrupts (
         .clk(clk), .rst(rst), .pending(interrupt_pending), .events(events),

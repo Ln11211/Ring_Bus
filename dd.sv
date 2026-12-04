@@ -21,6 +21,8 @@ module dd (
 );
     ring_bus_pkg::ring_word_t word_in, word_out;
     logic [1:0] pulse;
+    // Flip this to 0 to restore the PDF-only counter behavior.
+    localparam bit EXPERIMENTAL_PHASE_COUNT = 1'b1;
     always_comb begin
         word_in.ctrl = ring_bus_pkg::ring_ctrl_e'(ring_in.Cmd);
         word_in.data = ring_in.Data;
@@ -29,7 +31,9 @@ module dd (
         pp_out.P1 = pulse[0];
         pp_out.P2 = pulse[1];
     end
-    timer_device #(.USE_RUNTIME_ADDR(1'b1)) device_inst (
+    timer_device #(.USE_RUNTIME_ADDR(1'b1),
+                   .COUNT_PHASE_WHEN_DISABLED(EXPERIMENTAL_PHASE_COUNT),
+                   .SUPPRESS_COMPAT_SIGN_IRQ(EXPERIMENTAL_PHASE_COUNT)) device_inst (
         .clk(cr.clk), .rst(cr.reset), .runtime_addr(address),
         .ring_in(word_in), .ring_out(word_out),
         .ce(pp_in.CE), .pulse(pulse), .interrupt_pending(),
